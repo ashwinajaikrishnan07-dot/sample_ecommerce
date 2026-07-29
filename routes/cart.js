@@ -23,15 +23,8 @@ function cartResponse(cart) {
   return { id: cart.id, items, total: Number(total.toFixed(2)) };
 }
 
-// ---------- Module 2: Shopping Cart ----------
-// GET /cart
-router.get('/', (req, res) => {
-  const cart = store.getOrCreateCart(sessionIdFrom(req));
-  res.status(200).json(cartResponse(cart));
-});
-
-// POST /cart  { productId, quantity }
-router.post('/', (req, res) => {
+// Helper: add item logic
+function addItemToCart(req, res) {
   const { productId, quantity } = req.body || {};
   const qty = quantity === undefined ? 1 : Number(quantity);
 
@@ -57,9 +50,35 @@ router.post('/', (req, res) => {
   }
 
   res.status(201).json(cartResponse(cart));
+}
+
+// Helper: remove item logic
+function removeItemFromCart(req, res) {
+  const productId = Number(req.params.productId);
+  const cart = store.getOrCreateCart(sessionIdFrom(req));
+  const before = cart.items.length;
+  cart.items = cart.items.filter((i) => i.productId !== productId);
+  if (cart.items.length === before) {
+    return res.status(404).json({ error: 'Item not in cart' });
+  }
+  res.status(200).json(cartResponse(cart));
+}
+
+// ---------- Module 2: Shopping Cart ----------
+
+// GET /cart — view cart
+router.get('/', (req, res) => {
+  const cart = store.getOrCreateCart(sessionIdFrom(req));
+  res.status(200).json(cartResponse(cart));
 });
 
-// PUT /cart/:productId  { quantity }
+// POST /cart — add item to cart { productId, quantity }
+router.post('/', addItemToCart);
+
+// POST /cart/items — add item to cart (alternative endpoint)
+router.post('/items', addItemToCart);
+
+// PUT /cart/:productId — update item quantity { quantity }
 router.put('/:productId', (req, res) => {
   const productId = Number(req.params.productId);
   const { quantity } = req.body || {};
@@ -79,19 +98,33 @@ router.put('/:productId', (req, res) => {
   res.status(200).json(cartResponse(cart));
 });
 
-// DELETE /cart/:productId
-router.delete('/:productId', (req, res) => {
+// PUT /cart/items/:productId — update item quantity (alternative endpoint)
+router.put('/items/:productId', (req, res) => {
   const productId = Number(req.params.productId);
+  const { quantity } = req.body || {};
+  if (quantity === undefined || isNaN(Number(quantity)) || Number(quantity) < 0) {
+    return res.status(400).json({ error: 'quantity must be a non-negative number' });
+  }
+
   const cart = store.getOrCreateCart(sessionIdFrom(req));
-  const before = cart.items.length;
-  cart.items = cart.items.filter((i) => i.productId !== productId);
-  if (cart.items.length === before) {
-    return res.status(404).json({ error: 'Item not in cart' });
+  const item = cart.items.find((i) => i.productId === productId);
+  if (!item) return res.status(404).json({ error: 'Item not in cart' });
+
+  if (Number(quantity) === 0) {
+    cart.items = cart.items.filter((i) => i.productId !== productId);
+  } else {
+    item.quantity = Number(quantity);
   }
   res.status(200).json(cartResponse(cart));
 });
 
-// DELETE /cart  (clear cart)
+// DELETE /cart/:productId — remove item from cart
+router.delete('/:productId', removeItemFromCart);
+
+// DELETE /cart/items/:productId — remove item from cart (alternative endpoint)
+router.delete('/items/:productId', removeItemFromCart);
+
+// DELETE /cart — clear entire cart
 router.delete('/', (req, res) => {
   const cart = store.getOrCreateCart(sessionIdFrom(req));
   cart.items = [];
